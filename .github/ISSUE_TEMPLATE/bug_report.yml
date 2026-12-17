@@ -1,0 +1,39 @@
+name: Bug report / 问题反馈
+description: 报告使用中遇到的问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: 感谢反馈！提交前请确认没有公开敏感信息（API Key、WebDAV 密码、个人资料等）。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 …
+        2. 点击 …
+        3. 看到 …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: 设置页「关于」中显示的版本号或提交哈希
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      placeholder: 浏览器及版本 / 操作系统
+  - type: textarea
+    id: logs
+    attributes:
+      label: 补充信息
+      description: 报错信息、截图等（请先打码个人数据）
