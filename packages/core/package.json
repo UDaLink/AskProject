@@ -1,0 +1,14 @@
+{
+  "name": "@askproject/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "description": "AskProject 核心层：领域模型、查询、加密、录入草稿、工作区、同步与 AI（与界面无关）",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
