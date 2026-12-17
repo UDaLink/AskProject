@@ -1,0 +1,12 @@
+name = "askproject-webdav-relay"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+# 允许访问的前端来源。生产环境建议改成你的站点地址（例如 https://your-name.github.io），
+# 多个来源用逗号分隔；"*" 表示允许任意来源（数据不落地，但建议收紧）。
+ALLOWED_ORIGIN = "*"
+# 允许中转的 WebDAV 主机白名单，逗号分隔（例如 "dav.jianguoyun.com,nextcloud.example.com"）。
+# 留空表示不限制主机（仅建议在自用或配合 ALLOWED_ORIGIN 收紧时使用）。
+ALLOWED_HOSTS = ""

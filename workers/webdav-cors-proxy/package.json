@@ -1,0 +1,11 @@
+{
+  "name": "@askproject/webdav-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "问项 AskProject 的 WebDAV CORS 中转（Cloudflare Worker，无状态、不存储任何数据）",
+  "type": "module",
+  "scripts": {
+    "dev": "npx wrangler dev",
+    "deploy": "npx wrangler deploy"
+  }
+}
