@@ -3,6 +3,7 @@ export const zhCN = {
   'app.nameEn': 'AskProject',
   'app.tagline': '本地优先 · AI 驱动的项目管理工作台',
 
+  'nav.section': '工作台',
   'nav.people': '人员',
   'nav.projects': '项目',
   'nav.materials': '资料',

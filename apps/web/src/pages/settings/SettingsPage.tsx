@@ -1,4 +1,4 @@
-import { Icon } from '@askproject/ui';
+import { Icon, SegmentedControl } from '@askproject/ui';
 import { t } from '../../i18n';
 import { useAppStore } from '../../lib/store';
 import { AiSection } from './AiSection';
@@ -34,27 +34,24 @@ export function SettingsPage() {
             </h2>
           </div>
         </div>
-        <div className="theme-options" role="radiogroup" aria-label={t('settings.appearance.theme')}>
-          {THEMES.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              role="radio"
-              aria-checked={theme === item.value}
-              className={`theme-option ${theme === item.value ? 'theme-option-active' : ''}`}
-              onClick={() => updateSettings({ theme: item.value })}
-            >
-              <Icon name={item.icon} size={18} />
-              <span>{t(item.key)}</span>
-            </button>
-          ))}
+        <div className="settings-row">
+          <span className="field-label">{t('settings.appearance.theme')}</span>
+          <SegmentedControl
+            ariaLabel={t('settings.appearance.theme')}
+            value={theme}
+            onChange={(value) => updateSettings({ theme: value })}
+            options={THEMES.map((item) => ({ value: item.value, label: t(item.key), icon: item.icon }))}
+          />
         </div>
-        <div className="settings-grid" style={{ marginTop: 14 }}>
+        <div className="settings-grid">
           <div className="field">
             <span className="field-label">{t('settings.appearance.language')}</span>
-            <div className="input" aria-disabled="true" style={{ display: 'flex', alignItems: 'center' }}>
-              {t('settings.appearance.languageZh')}
-            </div>
+            <SegmentedControl
+              ariaLabel={t('settings.appearance.language')}
+              value="zh-CN"
+              onChange={() => {}}
+              options={[{ value: 'zh-CN', label: t('settings.appearance.languageZh') }]}
+            />
             <span className="field-hint">{t('settings.appearance.languageNote')}</span>
           </div>
         </div>

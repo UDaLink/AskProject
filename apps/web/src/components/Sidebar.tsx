@@ -36,7 +36,9 @@ export function Sidebar({ mobileOpen, onClose }: { mobileOpen: boolean; onClose:
           </span>
         </div>
 
-        <nav className="sidebar-nav">
+        <div className="sidebar-section-label">{t('nav.section')}</div>
+
+        <nav className="sidebar-nav" aria-label={t('nav.people')}>
           {NAV.map((item) => (
             <button
               key={item.page}

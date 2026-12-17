@@ -16,7 +16,7 @@ export function Button({ variant = 'default', size = 'md', icon, loading, childr
     .join(' ');
   return (
     <button type="button" className={cls} disabled={disabled || loading} {...rest}>
-      {loading ? <span className="spinner" style={{ width: 14, height: 14 }} /> : icon ? <Icon name={icon} size={size === 'sm' ? 14 : 16} /> : null}
+      {loading ? <span className="spinner" style={{ width: 13, height: 13 }} /> : icon ? <Icon name={icon} size={size === 'sm' ? 13 : size === 'lg' ? 16 : 15} /> : null}
       {children}
     </button>
   );
@@ -29,10 +29,86 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   size?: number;
 }
 
-export function IconButton({ icon, label, size = 18, className, ...rest }: IconButtonProps) {
+export function IconButton({ icon, label, size = 17, className, ...rest }: IconButtonProps) {
   return (
     <button type="button" className={`btn btn-icon ${className ?? ''}`} aria-label={label} title={label} {...rest}>
       <Icon name={icon} size={size} />
+    </button>
+  );
+}
+
+/* ---------- SegmentedControl ---------- */
+export interface SegmentedOption<T extends string> {
+  value: T;
+  label: ReactNode;
+  icon?: IconName | string;
+}
+
+export interface SegmentedControlProps<T extends string> {
+  options: Array<SegmentedOption<T>>;
+  value: T;
+  onChange: (value: T) => void;
+  ariaLabel?: string;
+  className?: string;
+  disabled?: boolean;
+}
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  className,
+  disabled,
+}: SegmentedControlProps<T>) {
+  return (
+    <div className={`segmented ${className ?? ''}`} role="radiogroup" aria-label={ariaLabel}>
+      {options.map((option) => {
+        const active = option.value === value;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={disabled}
+            className={`segmented-item ${active ? 'segmented-item-active' : ''}`}
+            onClick={() => {
+              if (!active) onChange(option.value);
+            }}
+          >
+            {option.icon ? <Icon name={option.icon} size={14} /> : null}
+            <span>{option.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- Switch ---------- */
+export interface SwitchProps {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label?: ReactNode;
+  disabled?: boolean;
+  className?: string;
+}
+
+export function Switch({ checked, onChange, label, disabled, className }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      className={`switch ${checked ? 'switch-on' : ''} ${className ?? ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="switch-track" aria-hidden="true">
+        <span className="switch-thumb" />
+      </span>
+      {label ? <span className="switch-label">{label}</span> : null}
     </button>
   );
 }

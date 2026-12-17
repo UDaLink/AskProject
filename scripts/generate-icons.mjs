@@ -66,6 +66,14 @@ function sdRoundRect(px, py, cx, cy, hw, hh, r) {
   return Math.hypot(ox, oy) + Math.min(Math.max(dx, dy), 0) - r;
 }
 
+// 连续圆角（squircle / 超椭圆）近似有向距离（内部为负）
+function sdSquircle(px, py, cx, cy, half, n = 4.5) {
+  const u = Math.abs(px - cx) / half;
+  const v = Math.abs(py - cy) / half;
+  const lp = Math.pow(Math.pow(u, n) + Math.pow(v, n), 1 / n);
+  return (lp - 1) * half * 0.7;
+}
+
 // 星形（超椭圆）近似有向值
 function sdStar(px, py, cx, cy, r) {
   const u = Math.abs(px - cx) / r;
@@ -75,10 +83,10 @@ function sdStar(px, py, cx, cy, r) {
 }
 
 const colorAt = (t) => {
-  // #2563eb -> #7c3aed
-  const r = mix(37, 124, t);
-  const g = mix(99, 58, t);
-  const b = mix(235, 237, t);
+  // 系统蓝：#1a8cff -> #0071e3（仅蓝色过渡，无蓝紫渐变）
+  const r = mix(26, 0, t);
+  const g = mix(140, 113, t);
+  const b = mix(255, 227, t);
   return [r, g, b];
 };
 
@@ -86,13 +94,13 @@ function sample(x, y, size, maskable) {
   const cx = size / 2;
   const cy = size / 2;
   // 背景渐变
-  const t = clamp((x + y) / (2 * size));
+  const t = clamp(y / size);
   let [r, g, b] = colorAt(t);
   let a = 1;
 
   if (!maskable) {
-    const dBg = sdRoundRect(x, y, cx, cy, cx, cy, size * 0.225);
-    a = clamp(0.5 - dBg);
+    const dSq = sdSquircle(x, y, cx, cy, size * 0.48, 4.5);
+    a = clamp(0.5 - dSq);
   }
 
   // 图形缩放（maskable 安全区留白）
@@ -116,7 +124,7 @@ function sample(x, y, size, maskable) {
   const dStar = sdStar(gx, gy, cx, bcy + size * 0.005, size * 0.2);
   const wStar = clamp(0.5 - dStar);
   if (wStar > 0) {
-    const [sr, sg, sb] = colorAt(0.35);
+    const [sr, sg, sb] = [0, 106, 214];
     r = mix(r, sr, wStar);
     g = mix(g, sg, wStar);
     b = mix(b, sb, wStar);

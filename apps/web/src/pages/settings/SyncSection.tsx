@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Button, ConfirmDialog, Field, Icon, IconButton, Spinner } from '@askproject/ui';
+import { Badge, Button, ConfirmDialog, Field, Icon, IconButton, Spinner, Switch } from '@askproject/ui';
 import { t } from '../../i18n';
 import { useAppStore } from '../../lib/store';
 import { formatDateTime } from '../../lib/format';
@@ -111,10 +111,7 @@ export function SyncSection() {
           </Badge>
         </div>
 
-        <label className="checkbox settings-toggle">
-          <input type="checkbox" checked={form.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
-          <span>{t('settings.sync.enable')}</span>
-        </label>
+        <Switch checked={form.enabled} onChange={(checked) => patch({ enabled: checked })} label={t('settings.sync.enable')} />
 
         <div className="settings-grid">
           <Field label={t('settings.sync.baseUrl')} hint={t('settings.sync.baseUrlHint')} className="settings-span-2">

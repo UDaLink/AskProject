@@ -4,7 +4,7 @@
  *  - 同源静态资源：缓存优先，未命中时请求并回填缓存
  *  - 非 GET / 跨域请求（如 AI 接口、WebDAV 同步）不做拦截
  */
-const CACHE = 'askproject-shell-v1';
+const CACHE = 'askproject-shell-v2';
 const CORE_ASSETS = [
   './',
   './index.html',

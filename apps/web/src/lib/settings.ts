@@ -115,7 +115,7 @@ export function applyTheme(theme: Settings['theme']): 'light' | 'dark' {
   }
   document.documentElement.dataset.theme = effective;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', effective === 'dark' ? '#0c0f14' : '#2563eb');
+  if (meta) meta.setAttribute('content', effective === 'dark' ? '#1c1c1e' : '#007AFF');
   return effective;
 }
 

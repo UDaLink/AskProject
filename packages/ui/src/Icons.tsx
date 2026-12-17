@@ -52,7 +52,7 @@ const PATHS: Record<string, string[]> = {
   stop: ['M6 6h12v12H6z'],
   globe: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z', 'M2 12h20', 'M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z'],
   loader: ['M21 12a9 9 0 1 1-6.219-8.56'],
-  'message-square': ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+  'message-square': ['M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z'],
   filter: ['M22 3H2l8 9.46V19l4 2v-8.54L22 3z'],
   eye: ['M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z', 'M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'],
   'eye-off': ['M9.88 9.88a3 3 0 1 0 4.24 4.24', 'M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68', 'M6.61 6.61A13.5 13.5 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61', 'm2 2 20 20'],
@@ -87,7 +87,7 @@ export interface IconProps {
   style?: CSSProperties;
 }
 
-export function Icon({ name, size = 18, className, strokeWidth = 1.8, style }: IconProps) {
+export function Icon({ name, size = 17, className, strokeWidth = 1.75, style }: IconProps) {
   const paths = PATHS[name] ?? PATHS.info;
   return (
     <svg
