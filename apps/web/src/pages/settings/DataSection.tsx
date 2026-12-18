@@ -1,23 +1,58 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, ConfirmDialog, Icon } from '@askproject/ui';
 import type { HistorySnapshot } from '@askproject/core';
 import { t } from '../../i18n';
 import { useAppStore } from '../../lib/store';
-import { formatDateTime } from '../../lib/format';
+import { formatBytes, formatDateTime } from '../../lib/format';
+
+const SNAPSHOT_KEEP = 5;
 
 export function DataSection() {
+  const data = useAppStore((s) => s.ws.data);
   const snapshots = useAppStore((s) => s.ws.snapshots);
   const exportBackup = useAppStore((s) => s.exportBackup);
   const importBackup = useAppStore((s) => s.importBackup);
   const restoreSnapshot = useAppStore((s) => s.restoreSnapshot);
+  const pruneSnapshots = useAppStore((s) => s.pruneSnapshots);
   const clearAllData = useAppStore((s) => s.clearAllData);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importTarget, setImportTarget] = useState<File | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<HistorySnapshot | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmPrune, setConfirmPrune] = useState(false);
+  const [storage, setStorage] = useState<{ usage: number; quota: number } | null>(null);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
+  const [storageLoading, setStorageLoading] = useState(true);
 
   const ordered = useMemo(() => [...snapshots].reverse(), [snapshots]);
+  const removableCount = Math.max(0, snapshots.length - SNAPSHOT_KEEP);
+
+  useEffect(() => {
+    let cancelled = false;
+    const storageManager = (navigator as Navigator & { storage?: { estimate?: () => Promise<{ usage?: number; quota?: number }> } }).storage;
+    if (!storageManager?.estimate) {
+      setStorageUnavailable(true);
+      setStorageLoading(false);
+      return;
+    }
+    setStorageLoading(true);
+    storageManager
+      .estimate()
+      .then((est) => {
+        if (cancelled) return;
+        setStorage({ usage: est.usage ?? 0, quota: est.quota ?? 0 });
+        setStorageLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setStorageUnavailable(true);
+        setStorageLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.people.length, data.projects.length, data.attachments.length, snapshots.length, data.updatedAt]);
 
   return (
     <>
@@ -29,6 +64,38 @@ export function DataSection() {
               {t('settings.data.title')}
             </h2>
             <p className="settings-section-desc">{t('settings.data.desc')}</p>
+          </div>
+        </div>
+
+        <div className="data-overview-block">
+          <div className="section-title">{t('settings.data.overview')}</div>
+          <div className="data-overview">
+            <div className="overview-card">
+              <span className="overview-value">{data.people.length}</span>
+              <span className="overview-label">{t('settings.data.overviewPeople')}</span>
+            </div>
+            <div className="overview-card">
+              <span className="overview-value">{data.projects.length}</span>
+              <span className="overview-label">{t('settings.data.overviewProjects')}</span>
+            </div>
+            <div className="overview-card">
+              <span className="overview-value">{data.attachments.length}</span>
+              <span className="overview-label">{t('settings.data.overviewAttachments')}</span>
+            </div>
+            <div className="overview-card">
+              <span className="overview-value">{snapshots.length}</span>
+              <span className="overview-label">{t('settings.data.overviewSnapshots')}</span>
+            </div>
+          </div>
+          <div className="storage-usage">
+            <span className="storage-usage-label">{t('settings.data.storageUsage')}</span>
+            <span className="storage-usage-value">
+              {storageLoading
+                ? t('settings.data.storageCalculating')
+                : storageUnavailable || !storage
+                  ? t('settings.data.storageUnavailable')
+                  : t('settings.data.storageEstimate', { used: formatBytes(storage.usage), quota: formatBytes(storage.quota) })}
+            </span>
           </div>
         </div>
 
@@ -56,7 +123,17 @@ export function DataSection() {
         </div>
 
         <div className="history-block">
-          <div className="section-title">{t('settings.data.history')}</div>
+          <div className="history-head">
+            <div className="section-title">{t('settings.data.history')}</div>
+            <Button
+              size="sm"
+              icon="trash"
+              disabled={removableCount === 0}
+              onClick={() => setConfirmPrune(true)}
+            >
+              {t('settings.data.cleanSnapshots')}
+            </Button>
+          </div>
           {ordered.length === 0 ? (
             <div className="faint" style={{ fontSize: 13, marginTop: 8 }}>{t('settings.data.historyEmpty')}</div>
           ) : (
@@ -110,6 +187,18 @@ export function DataSection() {
           const snap = restoreTarget;
           setRestoreTarget(null);
           if (snap) void restoreSnapshot(snap.id);
+        }}
+      />
+
+      <ConfirmDialog
+        open={confirmPrune}
+        title={t('settings.data.cleanSnapshotsTitle')}
+        description={t('settings.data.cleanSnapshotsDesc', { keep: SNAPSHOT_KEEP, count: removableCount })}
+        confirmText={t('settings.data.cleanSnapshots')}
+        onCancel={() => setConfirmPrune(false)}
+        onConfirm={() => {
+          setConfirmPrune(false);
+          void pruneSnapshots(SNAPSHOT_KEEP);
         }}
       />
 

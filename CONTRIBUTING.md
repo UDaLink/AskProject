@@ -33,9 +33,10 @@
 
 | 概念 | 中文名 | 代码名 |
 |---|---|---|
-| 人员档案 | 人员 | people / person |
-| 项目 | 项目 | projects / project |
-| 上传的资料与附件 | 资料 | attachments / materials |
+| 人员档案模块 | 人员管理 | people / person |
+| 项目模块 | 项目管理 | projects / project |
+| 上传的资料与附件模块 | 资料管理 | attachments / materials |
+| 配置与数据模块 | 系统设置 | settings |
 | AI 整合录入的待确认结果 | 录入草稿 | draft |
 | AI 侧边面板 | AI 助手 | AI drawer |
 | 跨设备同步 | 同步 | sync |

@@ -13,6 +13,8 @@ export interface WebDavSettings {
   username: string;
   password: string;
   relayUrl: string;
+  /** 数据修改后自动同步（默认开启，带防抖、最小间隔与失败退避） */
+  autoSync: boolean;
 }
 
 export interface EncryptionSettings {
@@ -67,7 +69,7 @@ const STORAGE_KEY = 'askproject.settings.v1';
 export function defaultSettings(): Settings {
   return {
     ai: { preset: 'custom', baseUrl: '', apiKey: '', model: '' },
-    webdav: { enabled: false, baseUrl: '', username: '', password: '', relayUrl: '' },
+    webdav: { enabled: false, baseUrl: '', username: '', password: '', relayUrl: '', autoSync: true },
     encryption: { enabled: false, salt: null, verifier: null },
     theme: 'system',
     locale: 'zh-CN',

@@ -218,4 +218,120 @@ describe('Workspace', () => {
     expect(snap.data.people[0].name).toBe('旧人');
     expect(snap.snapshots.map((s) => s.id)).toEqual(['s1', 's2']);
   });
+
+  it('bulkUpdatePeople 一次变更只留一个快照；无实际变化时不产生快照', async () => {
+    const store = new MemoryLocalStore();
+    const ws = await Workspace.load(store);
+    await ws.mutate('初始化', (draft) => {
+      draft.people.push(
+        makePerson({ id: 'p1', name: '甲', status: 'active', department: '研发' }),
+        makePerson({ id: 'p2', name: '乙', status: 'active', department: '产品' }),
+        makePerson({ id: 'p3', name: '丙', status: 'leave', department: '产品' }),
+      );
+    });
+    const revBefore = ws.getSnapshot().revision;
+
+    expect(await ws.bulkUpdatePeople(['p1', 'p2', 'not-exist'], { status: 'active' }, '无变化')).toBe(0);
+    expect(ws.getSnapshot().revision).toBe(revBefore);
+
+    expect(await ws.bulkUpdatePeople(['p1', 'p2'], { status: 'inactive', department: '平台部' }, '批量修改')).toBe(2);
+    const snap = ws.getSnapshot();
+    expect(snap.revision).toBe(revBefore + 1);
+    expect(snap.snapshots).toHaveLength(2);
+    expect(snap.snapshots.at(-1)?.label).toBe('批量修改');
+    expect(snap.data.people.find((p) => p.id === 'p1')).toMatchObject({ status: 'inactive', department: '平台部' });
+    expect(snap.data.people.find((p) => p.id === 'p2')).toMatchObject({ status: 'inactive', department: '平台部' });
+    expect(snap.data.people.find((p) => p.id === 'p3')).toMatchObject({ status: 'leave', department: '产品' });
+
+    expect(await ws.bulkUpdatePeople(['p1'], { department: '' }, '清空部门')).toBe(1);
+    expect(ws.getSnapshot().data.people.find((p) => p.id === 'p1')?.department).toBeUndefined();
+  });
+
+  it('bulkDeletePeople 一次删除多人并清理项目成员', async () => {
+    const ws = await Workspace.load(new MemoryLocalStore());
+    await ws.mutate('初始化', (draft) => {
+      draft.people.push(
+        makePerson({ id: 'p1', name: '甲' }),
+        makePerson({ id: 'p2', name: '乙' }),
+        makePerson({ id: 'p3', name: '丙' }),
+      );
+      draft.projects.push({
+        id: 'j1',
+        name: '项目一',
+        description: '',
+        status: 'active',
+        memberIds: ['p1', 'p3'],
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    });
+    expect(await ws.bulkDeletePeople([])).toBe(0);
+    const revBefore = ws.getSnapshot().revision;
+    expect(await ws.bulkDeletePeople(['p1', 'p2', 'not-exist'])).toBe(2);
+    const snap = ws.getSnapshot();
+    expect(snap.revision).toBe(revBefore + 1);
+    expect(snap.data.people.map((p) => p.name)).toEqual(['丙']);
+    expect(snap.data.projects[0].memberIds).toEqual(['p3']);
+    expect(snap.snapshots.at(-1)?.label).toBe('批量删除人员：2 人');
+  });
+
+  it('importPeople 写入校验通过的行并留下快照；无写入时不产生快照', async () => {
+    const ws = await Workspace.load(new MemoryLocalStore());
+    const rows = [
+      {
+        rowNumber: 2,
+        name: '张三',
+        input: { name: '张三', department: '研发部' },
+        projects: [{ name: '新项目', role: '前端' }],
+        issues: [],
+      },
+      {
+        rowNumber: 3,
+        name: '坏行',
+        input: { name: '坏行' },
+        projects: [],
+        issues: [{ code: 'invalid_status' as const, field: '任职状态', value: '未知' }],
+      },
+    ];
+    const res = await ws.importPeople(rows, 'skip');
+    expect(res.created).toBe(1);
+    const snap = ws.getSnapshot();
+    expect(snap.revision).toBe(1);
+    expect(snap.data.people[0].name).toBe('张三');
+    expect(snap.data.projects[0].name).toBe('新项目');
+    expect(snap.snapshots[0].label).toBe('导入人员：新增 1，更新 0');
+
+    const rev = snap.revision;
+    const none = await ws.importPeople([rows[1]], 'skip');
+    expect(none.created + none.updated).toBe(0);
+    expect(ws.getSnapshot().revision).toBe(rev);
+  });
+
+  it('pruneSnapshots 只保留最近 N 份快照并删除存储中的旧快照，不影响当前数据', async () => {
+    const store = new MemoryLocalStore();
+    const ws = await Workspace.load(store);
+    for (let i = 0; i < 8; i++) {
+      await ws.mutate(`变更 ${i}`, (draft) => {
+        draft.people.push(newPerson(`人${i}`));
+      });
+    }
+    const listener = vi.fn();
+    ws.subscribe(listener);
+    expect(ws.getSnapshot().snapshots).toHaveLength(8);
+
+    expect(await ws.pruneSnapshots(5)).toBe(3);
+    const snap = ws.getSnapshot();
+    expect(snap.snapshots).toHaveLength(5);
+    expect(snap.snapshots.map((s) => s.label)).toEqual(['变更 3', '变更 4', '变更 5', '变更 6', '变更 7']);
+    expect(store.snapshots.size).toBe(5);
+    expect(snap.data.people).toHaveLength(8);
+    expect(snap.revision).toBe(8);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    expect(await ws.pruneSnapshots(0)).toBe(5);
+    expect(ws.getSnapshot().snapshots).toEqual([]);
+    expect(store.snapshots.size).toBe(0);
+    expect(ws.getSnapshot().data.people).toHaveLength(8);
+    expect(await ws.pruneSnapshots(5)).toBe(0);
+  });
 });

@@ -8,6 +8,7 @@ import { AIDrawer } from './components/AIDrawer';
 import { PersonEditorModal } from './components/PersonEditorModal';
 import { PersonDetailModal } from './components/PersonDetailModal';
 import { ProjectEditorModal } from './components/ProjectEditorModal';
+import { ProjectDetailModal } from './components/ProjectDetailModal';
 import { DraftModal } from './components/DraftModal';
 import { ConflictModal } from './components/ConflictModal';
 import { UnlockModal } from './components/UnlockModal';
@@ -62,6 +63,7 @@ export function App() {
       <PersonEditorModal />
       <PersonDetailModal />
       <ProjectEditorModal />
+      <ProjectDetailModal />
       <DraftModal />
       <ConflictModal />
       <UnlockModal />

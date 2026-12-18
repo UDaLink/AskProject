@@ -16,10 +16,13 @@ import {
   extractFromImage,
   extractFromText,
   makeVerifier,
+  peopleImportTemplate,
   runAgent,
+  serializePeopleCsv,
   unlockVault,
   type AIMessage,
   type AppData,
+  type ApplyPeopleImportResult,
   type AttachmentMeta,
   type ChatTurn,
   type Conversation,
@@ -27,6 +30,8 @@ import {
   type CustomFieldType,
   type Draft,
   type ExtractionResult,
+  type PeopleImportMode,
+  type PeopleImportRow,
   type Person,
   type PersonInput,
   type Project,
@@ -156,6 +161,131 @@ let workspaceInstance: Workspace | null = null;
 let unsubscribeWorkspace: (() => void) | null = null;
 let abortController: AbortController | null = null;
 let initializing = false;
+
+/* ---------- 自动同步调度：修改停止 5 秒后触发，最小间隔 60 秒，失败按 30 秒 / 2 分钟 / 5 分钟退避 ---------- */
+const AUTO_SYNC_DEBOUNCE_MS = 5_000;
+const AUTO_SYNC_MIN_INTERVAL_MS = 60_000;
+const AUTO_SYNC_RETRY_DELAYS = [30_000, 120_000, 300_000];
+let autoSyncDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let autoSyncRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let autoSyncRetryCount = 0;
+let autoSyncPending = false;
+let autoSyncRunning = false;
+let lastAutoSyncAttemptAt = 0;
+let localChangeSeq = 0;
+
+function clearAutoSyncTimers(): void {
+  if (autoSyncDebounceTimer) {
+    clearTimeout(autoSyncDebounceTimer);
+    autoSyncDebounceTimer = null;
+  }
+  if (autoSyncRetryTimer) {
+    clearTimeout(autoSyncRetryTimer);
+    autoSyncRetryTimer = null;
+  }
+}
+
+function autoSyncEligible(settings: Settings): boolean {
+  return settings.webdav.enabled && !!settings.webdav.baseUrl.trim() && settings.webdav.autoSync;
+}
+
+/** 本地数据修改后调用：防抖排队；加密未解锁或等待退避重试时只做标记，不立即同步 */
+function scheduleAutoSync(): void {
+  const state = useAppStore.getState();
+  if (!autoSyncEligible(state.settings)) return;
+  localChangeSeq++;
+  if (state.settings.encryption.enabled && !state.vaultKey) {
+    autoSyncPending = true;
+    if (state.syncMessage !== 'locked') useAppStore.setState({ syncMessage: 'locked' });
+    return;
+  }
+  autoSyncPending = true;
+  if (autoSyncRetryTimer) return;
+  autoSyncRetryCount = 0;
+  if (autoSyncDebounceTimer) clearTimeout(autoSyncDebounceTimer);
+  autoSyncDebounceTimer = setTimeout(() => {
+    autoSyncDebounceTimer = null;
+    void runAutoSync(false);
+  }, AUTO_SYNC_DEBOUNCE_MS);
+}
+
+async function runAutoSync(isRetry: boolean): Promise<void> {
+  if (autoSyncRunning) {
+    autoSyncPending = true;
+    return;
+  }
+  const state = useAppStore.getState();
+  if (!autoSyncEligible(state.settings)) {
+    autoSyncPending = false;
+    return;
+  }
+  if (state.settings.encryption.enabled && !state.vaultKey) {
+    autoSyncPending = true;
+    if (state.syncMessage !== 'locked') useAppStore.setState({ syncMessage: 'locked' });
+    return;
+  }
+  if (state.syncState === 'syncing') {
+    if (autoSyncRetryTimer) clearTimeout(autoSyncRetryTimer);
+    autoSyncRetryTimer = setTimeout(() => {
+      autoSyncRetryTimer = null;
+      void runAutoSync(isRetry);
+    }, 1_000);
+    return;
+  }
+  if (!isRetry) {
+    const wait = lastAutoSyncAttemptAt + AUTO_SYNC_MIN_INTERVAL_MS - Date.now();
+    if (wait > 0) {
+      if (autoSyncDebounceTimer) clearTimeout(autoSyncDebounceTimer);
+      autoSyncDebounceTimer = setTimeout(() => {
+        autoSyncDebounceTimer = null;
+        void runAutoSync(false);
+      }, wait);
+      return;
+    }
+  }
+  autoSyncPending = false;
+  autoSyncRunning = true;
+  try {
+    await state.syncNow({ silent: true, auto: true });
+  } finally {
+    autoSyncRunning = false;
+  }
+  const after = useAppStore.getState();
+  if (after.syncState === 'error') {
+    if (autoSyncRetryCount < AUTO_SYNC_RETRY_DELAYS.length) {
+      const delay = AUTO_SYNC_RETRY_DELAYS[autoSyncRetryCount];
+      autoSyncRetryCount++;
+      if (autoSyncRetryTimer) clearTimeout(autoSyncRetryTimer);
+      autoSyncRetryTimer = setTimeout(() => {
+        autoSyncRetryTimer = null;
+        autoSyncPending = true;
+        void runAutoSync(true);
+      }, delay);
+    }
+    return;
+  }
+  autoSyncRetryCount = 0;
+  if (autoSyncPending) scheduleAutoSync();
+}
+
+/** 同步成功后更新节流时间并清理自动同步的重试/排队状态 */
+function noteSyncSuccess(changedDuringSync: boolean): void {
+  lastAutoSyncAttemptAt = Date.now();
+  autoSyncRetryCount = 0;
+  if (autoSyncRetryTimer) {
+    clearTimeout(autoSyncRetryTimer);
+    autoSyncRetryTimer = null;
+  }
+  if (!changedDuringSync) {
+    autoSyncPending = false;
+    if (autoSyncDebounceTimer) {
+      clearTimeout(autoSyncDebounceTimer);
+      autoSyncDebounceTimer = null;
+    }
+  } else if (!autoSyncRunning) {
+    scheduleAutoSync();
+  }
+}
 const initialWorkspaceSnapshot: WorkspaceSnapshot = {
   data: { schemaVersion: 1, people: [], projects: [], customFields: [], attachments: [], updatedAt: '' },
   revision: 0,
@@ -176,6 +306,7 @@ export interface AppStore {
   personEditor: { personId?: string } | null;
   personDetailId: string | null;
   projectEditor: { projectId?: string } | null;
+  projectDetailId: string | null;
   draft: Draft | null;
   conflict: { remote: RemoteEnvelope; remoteData: AppData } | null;
   unlockRequest: UnlockRequest | null;
@@ -214,14 +345,22 @@ export interface AppStore {
   closePersonDetail: () => void;
   savePerson: (input: PersonInput, personId?: string) => Promise<void>;
   deletePerson: (personId: string) => Promise<void>;
+  bulkUpdatePeople: (ids: string[], patch: { status?: string; department?: string }) => Promise<number>;
+  bulkDeletePeople: (ids: string[]) => Promise<number>;
+  exportPeopleCsv: (people: Person[]) => void;
+  downloadPeopleTemplate: () => void;
+  importPeople: (rows: PeopleImportRow[], mode: PeopleImportMode) => Promise<ApplyPeopleImportResult | null>;
 
   openProjectEditor: (projectId?: string) => void;
   closeProjectEditor: () => void;
+  openProjectDetail: (projectId: string) => void;
+  closeProjectDetail: () => void;
   saveProject: (input: ProjectInput, projectId?: string) => Promise<void>;
   deleteProject: (projectId: string) => Promise<void>;
 
   addFiles: (files: File[]) => Promise<AttachmentMeta[]>;
   deleteAttachment: (id: string) => Promise<void>;
+  downloadAttachment: (id: string) => Promise<void>;
   extractMaterial: (id: string) => Promise<void>;
   discardDraft: () => void;
   applyDraftSelected: (selectedIds: string[]) => Promise<void>;
@@ -232,6 +371,7 @@ export interface AppStore {
   exportBackup: () => void;
   importBackup: (file: File) => Promise<void>;
   restoreSnapshot: (id: string) => Promise<void>;
+  pruneSnapshots: (keep: number) => Promise<number>;
   clearAllData: () => Promise<void>;
 
   toggleDrawer: (open?: boolean) => void;
@@ -245,7 +385,7 @@ export interface AppStore {
   stopGeneration: () => void;
 
   testAi: (ai: AISettings) => Promise<{ ok: boolean; message: string }>;
-  syncNow: (opts?: { silent?: boolean }) => Promise<void>;
+  syncNow: (opts?: { silent?: boolean; auto?: boolean }) => Promise<void>;
   testWebDav: (cfg: WebDavSettings) => Promise<{ ok: boolean; message: string }>;
   resolveSyncConflict: (choice: 'local' | 'remote') => Promise<void>;
   enableEncryption: (passphrase: string) => Promise<void>;
@@ -261,7 +401,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   ws: initialWorkspaceSnapshot,
   settings: initialSettings ?? {
     ai: { preset: 'custom', baseUrl: '', apiKey: '', model: '' },
-    webdav: { enabled: false, baseUrl: '', username: '', password: '', relayUrl: '' },
+    webdav: { enabled: false, baseUrl: '', username: '', password: '', relayUrl: '', autoSync: true },
     encryption: { enabled: false, salt: null, verifier: null },
     theme: 'system',
     locale: 'zh-CN',
@@ -280,6 +420,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   personEditor: null,
   personDetailId: null,
   projectEditor: null,
+  projectDetailId: null,
   draft: null,
   conflict: null,
   unlockRequest: null,
@@ -343,6 +484,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
     saveSettings(next);
     set({ settings: next });
     if ('theme' in patch) applyTheme(next.theme);
+    if (patch.webdav && !autoSyncEligible(next)) {
+      autoSyncPending = false;
+      autoSyncRetryCount = 0;
+      clearAutoSyncTimers();
+    }
   },
 
   applyThemeFor: (theme) => {
@@ -417,6 +563,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       });
     }
     set({ personEditor: null });
+    scheduleAutoSync();
     get().pushToast(t('people.saved', { name: input.name }));
   },
 
@@ -435,11 +582,81 @@ export const useAppStore = create<AppStore>((set, get) => ({
       }
     });
     set({ personDetailId: null, personEditor: null });
+    scheduleAutoSync();
     get().pushToast(t('people.deleted', { name: person.name }));
   },
 
-  openProjectEditor: (projectId) => set({ projectEditor: projectId ? { projectId } : {} }),
+  bulkUpdatePeople: async (ids, patch) => {
+    const ws = workspaceInstance;
+    if (!ws || ids.length === 0) return 0;
+    const label =
+      patch.status !== undefined
+        ? t('people.bulkStatusLabel', { count: ids.length })
+        : t('people.bulkDepartmentLabel', { count: ids.length });
+    const changed = await ws.bulkUpdatePeople(ids, patch, label);
+    if (changed > 0) {
+      scheduleAutoSync();
+      get().pushToast(t('people.bulkUpdated', { count: changed }));
+    } else {
+      get().pushToast(t('people.bulkNoChange'));
+    }
+    return changed;
+  },
+
+  bulkDeletePeople: async (ids) => {
+    const ws = workspaceInstance;
+    if (!ws || ids.length === 0) return 0;
+    const removed = await ws.bulkDeletePeople(ids);
+    if (removed > 0) {
+      set({ personDetailId: null, personEditor: null });
+      scheduleAutoSync();
+      get().pushToast(t('people.bulkDeleted', { count: removed }));
+    }
+    return removed;
+  },
+
+  exportPeopleCsv: (people) => {
+    const ws = workspaceInstance;
+    if (!ws) return;
+    const csv = serializePeopleCsv(ws.getSnapshot().data, people);
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    downloadBlob(blob, `askproject-people-${stamp}.csv`);
+    get().pushToast(t('people.exported', { count: people.length }));
+  },
+
+  downloadPeopleTemplate: () => {
+    const ws = workspaceInstance;
+    if (!ws) return;
+    const csv = peopleImportTemplate(ws.getSnapshot().data);
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' });
+    downloadBlob(blob, 'askproject-people-template.csv');
+    get().pushToast(t('people.templateDownloaded'));
+  },
+
+  importPeople: async (rows, mode) => {
+    const ws = workspaceInstance;
+    if (!ws) return null;
+    try {
+      const res = await ws.importPeople(rows, mode);
+      if (res.created + res.updated > 0) {
+        set({ personDetailId: null, personEditor: null });
+        scheduleAutoSync();
+      }
+      if (res.created + res.updated + res.skipped > 0) {
+        get().pushToast(t('people.imported', { created: res.created, updated: res.updated, skipped: res.skipped }));
+      }
+      return res;
+    } catch (err) {
+      get().pushToast(`${t('people.importFailed')}：${err instanceof Error ? err.message : String(err)}`, 'error');
+      return null;
+    }
+  },
+
+  openProjectEditor: (projectId) => set({ projectEditor: projectId ? { projectId } : {}, projectDetailId: null }),
   closeProjectEditor: () => set({ projectEditor: null }),
+  openProjectDetail: (projectId) => set({ projectDetailId: projectId }),
+  closeProjectDetail: () => set({ projectDetailId: null }),
 
   saveProject: async (input, projectId) => {
     const ws = workspaceInstance;
@@ -488,6 +705,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       });
     }
     set({ projectEditor: null });
+    scheduleAutoSync();
     get().pushToast(t('projects.saved', { name: input.name }));
   },
 
@@ -506,7 +724,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
         }
       }
     });
-    set({ projectEditor: null });
+    set({ projectEditor: null, projectDetailId: null });
+    scheduleAutoSync();
     get().pushToast(t('projects.deleted', { name: project.name }));
   },
 
@@ -535,7 +754,10 @@ export const useAppStore = create<AppStore>((set, get) => ({
       await ws.addAttachment(meta, file);
       accepted.push(meta);
     }
-    if (accepted.length) get().pushToast(t('materials.uploaded', { count: accepted.length }));
+    if (accepted.length) {
+      scheduleAutoSync();
+      get().pushToast(t('materials.uploaded', { count: accepted.length }));
+    }
     return accepted;
   },
 
@@ -545,7 +767,25 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const meta = ws.getSnapshot().data.attachments.find((a) => a.id === id);
     if (!meta) return;
     await ws.removeAttachment(id);
+    scheduleAutoSync();
     get().pushToast(t('materials.deleted', { name: meta.name }));
+  },
+
+  downloadAttachment: async (id) => {
+    const ws = workspaceInstance;
+    if (!ws) return;
+    const meta = ws.getSnapshot().data.attachments.find((a) => a.id === id);
+    if (!meta) return;
+    try {
+      const blob = await ws.getAttachmentBlob(id);
+      if (!blob) {
+        get().pushToast(t('materials.fileMissing', { name: meta.name }), 'error');
+        return;
+      }
+      downloadBlob(blob, meta.name);
+    } catch (err) {
+      get().pushToast(`${t('materials.downloadFailed', { name: meta.name })}：${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
   },
 
   extractMaterial: async (id) => {
@@ -605,6 +845,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       const res = await ws.applyDraft(draft, selectedIds);
       if (res.applied > 0) {
         for (const id of draft.attachmentIds) await ws.markAttachmentParsed(id);
+        scheduleAutoSync();
         get().pushToast(t('draft.applied', { count: res.applied }));
       }
       set({ draft: null });
@@ -638,6 +879,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       });
     }
     get().pushToast(t('settings.fields.saved'));
+    scheduleAutoSync();
   },
 
   deleteCustomField: async (id) => {
@@ -650,6 +892,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       for (const p of data.people) delete p.custom[id];
     });
     get().pushToast(t('settings.fields.deleted'));
+    scheduleAutoSync();
   },
 
   exportBackup: () => {
@@ -678,6 +921,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
         return;
       }
       await ws.importData(data);
+      scheduleAutoSync();
       get().pushToast(t('settings.data.imported'));
     } catch {
       get().pushToast(t('settings.data.importInvalid'), 'error');
@@ -688,13 +932,26 @@ export const useAppStore = create<AppStore>((set, get) => ({
     const ws = workspaceInstance;
     if (!ws) return;
     const ok = await ws.restoreSnapshot(id);
-    if (ok) get().pushToast(t('settings.data.restored'));
+    if (ok) {
+      scheduleAutoSync();
+      get().pushToast(t('settings.data.restored'));
+    }
+  },
+
+  pruneSnapshots: async (keep) => {
+    const ws = workspaceInstance;
+    if (!ws) return 0;
+    const removed = await ws.pruneSnapshots(keep);
+    get().pushToast(removed > 0 ? t('settings.data.pruned', { count: removed }) : t('settings.data.pruneNone'));
+    return removed;
   },
 
   clearAllData: async () => {
     const ws = workspaceInstance;
     if (!ws) return;
     await ws.clearAllData();
+    set({ personDetailId: null, projectDetailId: null });
+    scheduleAutoSync();
     get().pushToast(t('settings.data.cleared'));
   },
 
@@ -939,9 +1196,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
     };
 
     set({ syncState: 'syncing', syncMessage: null });
+    lastAutoSyncAttemptAt = Date.now();
+    const changeSeqAtStart = localChangeSeq;
     try {
       const result = await buildEngine().sync();
+      const changedDuringSync = localChangeSeq !== changeSeqAtStart;
       if (result.status === 'conflict') {
+        noteSyncSuccess(changedDuringSync);
         set({ syncState: 'idle', conflict: { remote: result.remote, remoteData: result.remoteData } });
         return;
       }
@@ -951,6 +1212,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
           : result.status === 'pushed'
             ? t('settings.sync.pushed', { revision: result.revision })
             : t('settings.sync.pulled', { revision: result.revision });
+      noteSyncSuccess(changedDuringSync);
       set({ syncState: 'idle', syncMessage: message });
       if (result.status !== 'up-to-date' && !opts.silent) get().pushToast(message);
     } catch (err) {
@@ -1033,9 +1295,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
           ? t('settings.sync.pushed', { revision: res.revision })
           : t('settings.sync.pulled', { revision: res.revision });
       set({ conflict: null, syncState: 'idle', syncMessage: message });
+      noteSyncSuccess(false);
       get().pushToast(message);
     } catch (err) {
       const message = t('settings.sync.failed', { message: err instanceof Error ? err.message : String(err) });
+      lastAutoSyncAttemptAt = Date.now();
       set({ conflict: null, syncState: 'error', syncMessage: message });
       get().pushToast(message, 'error');
     }
@@ -1079,6 +1343,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     if (get().pendingSyncAfterUnlock) {
       set({ pendingSyncAfterUnlock: false });
       void get().syncNow();
+    } else if (autoSyncPending) {
+      scheduleAutoSync();
     }
     return true;
   },

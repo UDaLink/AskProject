@@ -1,6 +1,12 @@
 import { applyDraft as applyDraftToData, type ApplyDraftResult } from './drafts';
 import { createId } from './id';
 import type { LocalStore } from './storage/local-store';
+import {
+  applyPeopleImport,
+  type ApplyPeopleImportResult,
+  type PeopleImportMode,
+  type PeopleImportRow,
+} from './transfer';
 import { createEmptyData, type AppData, type AttachmentMeta, type Draft, type HistorySnapshot } from './types';
 
 export const MAX_HISTORY_SNAPSHOTS = 30;
@@ -82,6 +88,86 @@ export class Workspace {
     if (result.applied === 0) return result;
     await this.persistChange(`AI 录入：${draft.summary}`, result.data, this.state.revision + 1);
     return result;
+  }
+
+  /** 批量修改人员状态/部门；没有实际变化时不产生快照。返回实际变更人数。 */
+  async bulkUpdatePeople(
+    ids: string[],
+    patch: { status?: string; department?: string },
+    label: string,
+  ): Promise<number> {
+    const idSet = new Set(ids);
+    const hasChange = this.state.data.people.some((p) => {
+      if (!idSet.has(p.id)) return false;
+      if (patch.status !== undefined && p.status !== patch.status) return true;
+      if (patch.department !== undefined && (p.department ?? '') !== patch.department) return true;
+      return false;
+    });
+    if (!hasChange) return 0;
+    let changed = 0;
+    await this.mutate(label, (data) => {
+      const now = new Date().toISOString();
+      for (const person of data.people) {
+        if (!idSet.has(person.id)) continue;
+        let touched = false;
+        if (patch.status !== undefined && person.status !== patch.status) {
+          person.status = patch.status;
+          touched = true;
+        }
+        if (patch.department !== undefined && (person.department ?? '') !== patch.department) {
+          person.department = patch.department || undefined;
+          touched = true;
+        }
+        if (touched) {
+          person.updatedAt = now;
+          changed++;
+        }
+      }
+    });
+    return changed;
+  }
+
+  /** 批量删除人员，并同步清理项目成员列表。返回删除人数。 */
+  async bulkDeletePeople(ids: string[]): Promise<number> {
+    const idSet = new Set(ids);
+    const targets = this.state.data.people.filter((p) => idSet.has(p.id));
+    if (!targets.length) return 0;
+    await this.mutate(`批量删除人员：${targets.length} 人`, (data) => {
+      data.people = data.people.filter((p) => !idSet.has(p.id));
+      const now = new Date().toISOString();
+      for (const project of data.projects) {
+        if (project.memberIds.some((id) => idSet.has(id))) {
+          project.memberIds = project.memberIds.filter((id) => !idSet.has(id));
+          project.updatedAt = now;
+        }
+      }
+    });
+    return targets.length;
+  }
+
+  /** 应用人员导入结果（只读预览行由 transfer 模块生成）；无写入时不产生快照。 */
+  async importPeople(rows: PeopleImportRow[], mode: PeopleImportMode): Promise<ApplyPeopleImportResult> {
+    const result = applyPeopleImport(this.state.data, rows, mode);
+    if (result.created + result.updated === 0) return result;
+    await this.persistChange(
+      `导入人员：新增 ${result.created}，更新 ${result.updated}`,
+      result.data,
+      this.state.revision + 1,
+    );
+    return result;
+  }
+
+  /** 只保留最近 keep 个历史快照，删除更早的快照；不影响当前数据。返回删除数量。 */
+  async pruneSnapshots(keep: number): Promise<number> {
+    const keepCount = Math.max(0, Math.floor(keep));
+    const sorted = [...this.state.snapshots].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const removed = sorted.slice(0, Math.max(0, sorted.length - keepCount));
+    if (!removed.length) return 0;
+    const removedIds = new Set(removed.map((s) => s.id));
+    this.state = { ...this.state, snapshots: this.state.snapshots.filter((s) => !removedIds.has(s.id)) };
+    for (const snapshot of removed) await this.store.deleteSnapshot(snapshot.id);
+    this.emit();
+    return removed.length;
   }
 
   async restoreSnapshot(snapshotId: string): Promise<boolean> {

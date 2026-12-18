@@ -52,10 +52,10 @@ export function CommandPalette() {
   const commands = useMemo<Command[]>(() => {
     const close = () => setOpen(false);
     const pages: Command[] = [
-      { id: 'go-people', group: 'pages', label: t('palette.goPeople'), icon: 'users', keywords: 'people 人员', run: () => setPage('people') },
-      { id: 'go-projects', group: 'pages', label: t('palette.goProjects'), icon: 'folder', keywords: 'projects 项目', run: () => setPage('projects') },
-      { id: 'go-materials', group: 'pages', label: t('palette.goMaterials'), icon: 'file', keywords: 'materials 资料', run: () => setPage('materials') },
-      { id: 'go-settings', group: 'pages', label: t('palette.goSettings'), icon: 'settings', keywords: 'settings 设置', run: () => setPage('settings') },
+      { id: 'go-people', group: 'pages', label: t('palette.goPeople'), icon: 'users', keywords: 'people 人员 人员管理', run: () => setPage('people') },
+      { id: 'go-projects', group: 'pages', label: t('palette.goProjects'), icon: 'folder', keywords: 'projects 项目 项目管理', run: () => setPage('projects') },
+      { id: 'go-materials', group: 'pages', label: t('palette.goMaterials'), icon: 'file', keywords: 'materials 资料 资料管理', run: () => setPage('materials') },
+      { id: 'go-settings', group: 'pages', label: t('palette.goSettings'), icon: 'settings', keywords: 'settings 设置 系统设置', run: () => setPage('settings') },
     ];
     const actions: Command[] = [
       {
@@ -80,7 +80,7 @@ export function CommandPalette() {
           openProjectEditor();
         },
       },
-      { id: 'upload-material', group: 'actions', label: t('palette.uploadMaterial'), icon: 'upload', keywords: 'upload 上传 资料', run: () => setPage('materials') },
+      { id: 'upload-material', group: 'actions', label: t('palette.uploadMaterial'), icon: 'upload', keywords: 'upload 上传 资料 资料管理', run: () => setPage('materials') },
       { id: 'toggle-ai', group: 'actions', label: t('palette.openAi'), icon: 'sparkles', keywords: 'ai 助手', run: () => toggleDrawer(!drawerOpen) },
       { id: 'toggle-theme', group: 'actions', label: t('palette.toggleTheme'), icon: 'moon', keywords: 'theme 主题 深色 浅色', run: toggleTheme },
       { id: 'sync-now', group: 'actions', label: t('palette.syncNow'), icon: 'refresh', keywords: 'sync 同步 webdav', run: () => void syncNow() },

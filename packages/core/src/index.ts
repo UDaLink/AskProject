@@ -2,6 +2,7 @@ export * from './types';
 export * from './id';
 export * from './query';
 export * from './drafts';
+export * from './transfer';
 export * from './workspace';
 export * from './storage/local-store';
 export * from './storage/crypto';

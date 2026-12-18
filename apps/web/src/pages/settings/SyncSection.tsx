@@ -44,6 +44,7 @@ export function SyncSection() {
         username: form.username.trim(),
         password: form.password,
         relayUrl: form.relayUrl.trim(),
+        autoSync: form.autoSync,
       },
     });
     pushToast(t('settings.sync.saved'));
@@ -112,6 +113,11 @@ export function SyncSection() {
         </div>
 
         <Switch checked={form.enabled} onChange={(checked) => patch({ enabled: checked })} label={t('settings.sync.enable')} />
+
+        <div className="sync-auto-block">
+          <Switch checked={form.autoSync} onChange={(checked) => patch({ autoSync: checked })} label={t('settings.sync.autoSync')} />
+          <p className="field-hint">{t('settings.sync.autoSyncHint')}</p>
+        </div>
 
         <div className="settings-grid">
           <Field label={t('settings.sync.baseUrl')} hint={t('settings.sync.baseUrlHint')} className="settings-span-2">

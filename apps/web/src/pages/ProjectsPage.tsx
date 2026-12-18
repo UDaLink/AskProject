@@ -13,11 +13,19 @@ const STATUS_TONE: Record<string, 'default' | 'accent' | 'success' | 'warning'> 
   archived: 'warning',
 };
 
+const STATUS_OPTIONS = ['planning', 'active', 'done', 'archived'] as const;
+
+type ProjectSort = 'updated' | 'name' | 'members';
+
 export function ProjectsPage() {
   const data = useAppStore((s) => s.ws.data);
   const openEditor = useAppStore((s) => s.openProjectEditor);
+  const openDetail = useAppStore((s) => s.openProjectDetail);
   const deleteProject = useAppStore((s) => s.deleteProject);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [keyword, setKeyword] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [sort, setSort] = useState<ProjectSort>('updated');
 
   const memberNamesByProject = useMemo(() => {
     const nameById = new Map(data.people.map((p) => [p.id, p.name]));
@@ -31,17 +39,42 @@ export function ProjectsPage() {
     return map;
   }, [data.projects, data.people]);
 
+  const filtered = useMemo(() => {
+    const q = keyword.trim().toLowerCase();
+    const list = data.projects.filter((project) => {
+      if (statusFilter && project.status !== statusFilter) return false;
+      if (!q) return true;
+      return `${project.name} ${project.description}`.toLowerCase().includes(q);
+    });
+    return [...list].sort((a, b) => {
+      if (sort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
+      if (sort === 'members') return b.memberIds.length - a.memberIds.length || b.updatedAt.localeCompare(a.updatedAt);
+      return b.updatedAt.localeCompare(a.updatedAt);
+    });
+  }, [data.projects, keyword, statusFilter, sort]);
+
+  const hasFilter = !!(keyword.trim() || statusFilter);
+
   const statusLabelOf = (status: string): string => {
     const key = `projects.status.${status}` as MessageKey;
     const text = t(key);
     return text.startsWith('projects.status.') ? status : text;
   };
 
+  const clearFilters = (): void => {
+    setKeyword('');
+    setStatusFilter('');
+  };
+
   return (
     <div className="page">
       <div className="page-head">
         <div className="page-head-text">
-          <p className="page-desc">{t('projects.count', { count: data.projects.length })}</p>
+          <p className="page-desc">
+            {hasFilter
+              ? t('projects.filteredCount', { count: filtered.length, total: data.projects.length })
+              : t('projects.count', { count: data.projects.length })}
+          </p>
         </div>
         <div className="page-head-actions">
           <Button variant="primary" icon="plus" onClick={() => openEditor()}>
@@ -49,6 +82,51 @@ export function ProjectsPage() {
           </Button>
         </div>
       </div>
+
+      {data.projects.length > 0 ? (
+        <div className="toolbar card">
+          <div className="toolbar-search">
+            <Icon name="search" size={15} />
+            <input
+              className="toolbar-input"
+              value={keyword}
+              placeholder={t('projects.searchPlaceholder')}
+              onChange={(e) => setKeyword(e.target.value)}
+              aria-label={t('common.search')}
+            />
+          </div>
+          <div className="toolbar-filters">
+            <select
+              className="select toolbar-select"
+              aria-label={t('projects.fieldStatus')}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="">{t('projects.filterStatusPlaceholder')}</option>
+              {STATUS_OPTIONS.map((s) => (
+                <option key={s} value={s}>
+                  {statusLabelOf(s)}
+                </option>
+              ))}
+            </select>
+            <select
+              className="select toolbar-select"
+              aria-label={t('projects.sortLabel')}
+              value={sort}
+              onChange={(e) => setSort(e.target.value as ProjectSort)}
+            >
+              <option value="updated">{t('projects.sortUpdated')}</option>
+              <option value="name">{t('projects.sortName')}</option>
+              <option value="members">{t('projects.sortMembers')}</option>
+            </select>
+            {hasFilter ? (
+              <Button variant="ghost" size="sm" icon="x" onClick={clearFilters}>
+                {t('projects.clearFilters')}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {data.projects.length === 0 ? (
         <div className="card">
@@ -63,12 +141,21 @@ export function ProjectsPage() {
             }
           />
         </div>
+      ) : filtered.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            icon="search"
+            title={t('projects.emptyFiltered')}
+            description={t('projects.emptyFilteredDesc')}
+            action={<Button onClick={clearFilters}>{t('projects.clearFilters')}</Button>}
+          />
+        </div>
       ) : (
         <div className="project-grid">
-          {data.projects.map((project) => {
+          {filtered.map((project) => {
             const names = memberNamesByProject.get(project.id) ?? [];
             return (
-              <article key={project.id} className="card project-card" onClick={() => openEditor(project.id)}>
+              <article key={project.id} className="card project-card" onClick={() => openDetail(project.id)}>
                 <div className="project-card-head">
                   <h3 className="project-card-name">{project.name}</h3>
                   <Badge tone={STATUS_TONE[project.status] ?? 'default'}>{statusLabelOf(project.status)}</Badge>

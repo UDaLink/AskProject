@@ -52,7 +52,7 @@ IndexedDB 数据库 `askproject`（版本 1）：
 2. 先写入一条历史快照（含标签与新数据），再持久化新数据；
 3. 修订号 `revision + 1`，通知订阅者刷新界面。
 
-AI 写入走同一条路径：`applyDraft` 先生成快照，再应用草稿。因此任何 AI 写入都可以从「设置 → 数据 → 历史版本」回滚。
+AI 写入走同一条路径：`applyDraft` 先生成快照，再应用草稿。因此任何 AI 写入都可以从「系统设置 → 数据与历史」回滚。
 
 ## AI 子系统（`packages/core/src/ai/`）
 
@@ -62,6 +62,7 @@ AI 写入走同一条路径：`applyDraft` 先生成快照，再应用草稿。�
 - **资料抽取** `extract.ts`：`extractFromText` / `extractFromImage` 把解析后的文本或图片交给模型，输出结构化 `ExtractionResult`（新人员候选、对已有人员的更新、需要新建的项目）；`sanitizeExtraction` 做字段清洗与项目名解析。
 - **草稿** `drafts.ts`：`buildDraftFromExtraction` 生成 `Draft`，`diffPersonInputs` 计算字段级差异，`applyDraft` 写入。存在未匹配上的更新时附加警告码 `no_match_for_update`。
 - **文件解析** `apps/web/src/lib/parse.ts`：PDF（pdfjs-dist）、DOCX（mammoth）、XLSX/CSV（SheetJS）、MD/TXT 在本地抽取文本；图片直接交给视觉模型。默认单文件上限 20MB。
+- **人员导入导出** `transfer.ts`：CSV 解析与序列化、自动识别常见中英文表头并匹配自定义字段、逐行校验与预览、按姓名匹配去重或更新、项目名解析与自动创建；批量操作、导入与历史快照清理由 `Workspace` 提供一次性提交。
 
 ## 同步与加密（`packages/core/src/sync/`、`storage/crypto.ts`）
 
@@ -82,8 +83,8 @@ AI 写入走同一条路径：`applyDraft` 先生成快照，再应用草稿。�
 - `lib/store.ts`：基于 zustand 的全局状态与全部业务动作；模块级持有单例 `Workspace`。
 - `components/AIDrawer.tsx`：右侧推拉式抽屉，可拖动左缘调宽（写入 `--ai-drawer-width` 并持久化），可折叠为右下角悬浮按钮；支持历史对话、流式回复、工具调用标签、附件上传（文件走抽取草稿流程）。
 - `components/DraftModal.tsx`：草稿确认弹窗，逐条勾选、展示新增 / 更新与字段级差异。
-- `pages/PeoplePage.tsx`：人员工具栏（搜索、状态/部门/项目筛选）与**固定行高虚拟滚动**列表，面向万级数据。
-- `pages/MaterialsPage.tsx`、`pages/ProjectsPage.tsx`、`pages/settings/*`：资料、项目与设置各分区。
+- `pages/PeoplePage.tsx`：人员管理工具栏（搜索、状态/部门/项目筛选、导入导出与批量操作）与**固定行高虚拟滚动**列表，面向万级数据。
+- `pages/MaterialsPage.tsx`、`pages/ProjectsPage.tsx`、`pages/settings/*`：资料管理（检索、筛选、下载与预览）、项目管理（筛选、排序与详情）与系统设置各分区。
 - `i18n/zh-CN.ts` + `i18n/index.ts`：所有界面文案走语言包，首版仅简体中文，新增语言只需增加语言包文件。
 
 ## 性能设计
